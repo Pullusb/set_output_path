@@ -6,28 +6,10 @@ bl_info = {
     "doc_url": "",
     "warning": "",
     "category": "Render",
-    "blender": (2, 90, 0),
-    "version": (2,1,31)
+    "blender": (5, 0, 0),
+    "version": (2, 2, 0)
 }
 
-
-'''
-
-ajouter un custom field from script : 
-
-        # use a user script if wanted
-        if bpy.context.scene.campanprops.playblast_postscript_prop != None: 
-            # update last version of the script
-            post_script = bpy.context.scene.campanprops.playblast_postscript_prop
-            post_script_name = post_script.name
-            post_script_filepath = post_script.filepath
-
-            bpy.data.texts.remove(post_script)
-            bpy.ops.text.open(filepath=post_script_filepath)
-            bpy.context.scene.campanprops.playblast_postscript_prop = bpy.data.texts[post_script_name]
-            if bpy.context.scene.campanprops.playblast_postscript_checkbox_prop:
-                exec(bpy.context.scene.campanprops.playblast_postscript_prop.as_string())
-'''
 
 # get addon name and version to use them automaticaly in the addon
 Addon_Name = str(bl_info["name"])
@@ -35,6 +17,7 @@ Addon_Version = str(bl_info["version"])
 Addon_Version = Addon_Version[1:-1].replace(",",".")
 
 import os
+import re
 import bpy
 
 # Define global variables
@@ -46,9 +29,50 @@ snap_folder = "Snap_Files"
 class SOP_preferences(bpy.types.AddonPreferences):
     bl_idname = __name__
 
+    show_raw_template: bpy.props.BoolProperty(
+        name="Show Raw Template",
+        default=False,
+        description="Show the path template as an editable text field, to debug or to copy paste it between blends")
+
     def draw(self, context):
         layout = self.layout
-        pass
+        layout.prop(self, "show_raw_template")
+
+def get_prefs(context):
+    addon = context.preferences.addons.get(__name__)
+    return addon.preferences if addon else None
+
+def get_file_version(scene):
+    """Version from the Snapshot Files addon.
+    The 'Snapshots_History' text is stored in the blend so it follows file copies:
+    it has priority on the snapshotfiles_props scene property (not reliable on a copied file)"""
+    text = bpy.data.texts.get('Snapshots_History')
+    if text and len(text.lines):
+        # first line: "-- Current File version : v002 --"
+        found = re.search(r'v(\d+)', text.lines[0].body)
+        if found:
+            return f"v{found.group(1)}"
+    snap_props = getattr(scene, "snapshotfiles_props", None)
+    if snap_props and getattr(snap_props, "file_version", ""):
+        return snap_props.file_version
+    return "v001"
+
+# path fields buttons: (field, label, description, icon)
+FIELD_BUTTONS = [
+    ("[Output Folder]", "Output Folder", "insert Output Folder (set in Advanced Options)", "FILE_FOLDER"),
+    ("[File Name]", "File Name", "insert File Name", "FILE_BLEND"),
+    ("[File Version]", "File Version", "insert File Version (from the Snapshot Files addon history)", "LINENUMBERS_ON"),
+    ("[Scene Name]", "Scene", "insert Scene Name", "SCENE_DATA"),
+    ("[Camera Name]", "Camera", "insert Camera Name", "CAMERA_DATA"),
+    ("[Layer Name]", "View Layer", "insert active View Layer Name", "RENDERLAYERS"),
+    ("[User]", "User", "insert user's name", "USER"),
+]
+SEPARATOR_BUTTONS = [
+    ("/", "/", "insert slash", "NONE"),
+    ("_", "_", "insert underscore", "NONE"),
+    ("-", "-", "insert dash", "NONE"),
+    (".", ".", "insert dot", "NONE"),
+]
 
 # Create property group
 class RENDER_setoutputpathprop(bpy.types.PropertyGroup):
@@ -113,43 +137,22 @@ class RENDER_PT_setoutputpath(bpy.types.Panel):
         split = row.split(align=True, factor=0.9)
         split.label(icon="FOLDER_REDIRECT",text=f"Path: {output_pathprevis}")
         split.operator('sop.dellastcharacter', text="", icon="TRIA_LEFT_BAR")
+        prefs = get_prefs(context)
+        if prefs and prefs.show_raw_template:
+            box.prop(setoutputpath_props, "output_path_previs", text="")
 
-        # main options
-        row = box.row()
-        # col2 = row.column()
-        def ui_blocs(list):
-            iter = 0
-            for char,label,descr,icon, in list:
-                operator = row.operator('sop.add_character_enum', text=label,icon=icon)
+        def ui_blocs(layout, buttons):
+            for char, label, descr, icon in buttons:
+                operator = layout.operator('sop.add_character_enum', text=label, icon=icon)
                 operator.character = char
                 operator.tooltip = descr
-                iter += 1
-        # create buttons
-        char_options_A = [
-            ("[File Name]","", "insert File Name","FILE_BLEND"),
-            ("[Scene Name]","", "insert Scene Name","SCENE_DATA"),
-            ("[File Version]","", "insert File Version (need addon called snapshot files)","LINENUMBERS_ON"),
-            ("[User]","","insert user's name","USER"),
-            
-            ("[Camera Name]","", "insert Camera Name","CAMERA_DATA"),
-            ("[Layer Name]","", "insert Layer Name","RENDERLAYERS"),
-            
-            ("[Output Folder]","", "insert Output Folder","FILE_FOLDER"), 
-        ]
-        ui_blocs(char_options_A)
 
-        row.label(text="")
-
+        # fields buttons, with their names
+        grid = box.grid_flow(row_major=True, columns=4, even_columns=True, even_rows=True, align=True)
+        ui_blocs(grid, FIELD_BUTTONS)
         # separators
-        char_options_B = [
-            
-            ("/", "/","insert slash", "NONE"),
-            ("_", "_","insert underscore","NONE"),
-            ("-", "-","insert dash","NONE"),
-            (".", ".","insert dot","NONE"),
-            #("\\", "\\","insert backslash", "NONE"),
-        ]
-        ui_blocs(char_options_B)
+        row = box.row(align=True)
+        ui_blocs(row, SEPARATOR_BUTTONS)
 
 # Create panel for field options
 class RENDER_PT_setoutputpathfieldsoptions(bpy.types.Panel):
@@ -291,14 +294,7 @@ class RENDER_OT_setoutputpath(bpy.types.Operator):
                 elif elem == "[Custom D]":
                     elem = scene.setoutputpath_props.output_customfield_d
                 elif elem == "[File Version]":
-                    if hasattr(bpy.context.scene, "snapshotfiles_props"):
-                        file_version = getattr(bpy.context.scene.snapshotfiles_props, "file_version")
-                    elif 'Snapshots_History' in bpy.data.texts.keys(): # if older version of snapshot file
-                        snap_history = bpy.data.texts['Snapshots_History'].lines[0].body
-                        file_version = snap_history.replace("--", "").split(":")[-1].strip()
-                    else:
-                        file_version = "v001"
-                    elem = file_version
+                    elem = get_file_version(scene)
 
                 # allow user to use bpy. blablabla
                 if elem.startswith("bpy."):
