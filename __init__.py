@@ -7,7 +7,7 @@ bl_info = {
     "warning": "",
     "category": "Render",
     "blender": (5, 0, 0),
-    "version": (2, 2, 0)
+    "version": (2, 2, 1)
 }
 
 
@@ -98,7 +98,7 @@ class RENDER_setoutputpathprop(bpy.types.PropertyGroup):
     output_postscript : bpy.props.PointerProperty (type=bpy.types.Text, name="", description="Third user custom field (From Script)")
     output_postscript_checkbox : bpy.props.BoolProperty (name="", default=False, description='if on, will launch a script after changing the render path')
 
-    output_custom_filepath: bpy.props.StringProperty(default="Output", name="Output Folder", description='Output folder filepath, the root where everything starts')
+    output_custom_filepath: bpy.props.StringProperty(default="output", name="Output Folder", description='Output folder filepath, the root where everything starts')
     output_path_previs: bpy.props.StringProperty(default="[Output Folder]**/", name="Path previs", description='')
     output_corresponding : bpy.props.StringProperty(name="Translation",default="",description='translate field a to field b, separated by ",". I.E. "Image=rgba,Alpha=alpha" makes Images_Alpha becomes rgba_alpha')
 
